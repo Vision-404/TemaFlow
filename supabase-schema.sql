@@ -167,13 +167,13 @@ ALTER TABLE files ENABLE ROW LEVEL SECURITY;
 ALTER TABLE integrations ENABLE ROW LEVEL SECURITY;
 
 -- Create policies for users to read their own data
-CREATE POLICY "Users can view own profile" ON users
+CREATE POLICY IF NOT EXISTS "Users can view own profile" ON users
   FOR SELECT USING (auth.uid() = id);
 
-CREATE POLICY "Users can update own profile" ON users
+CREATE POLICY IF NOT EXISTS "Users can update own profile" ON users
   FOR UPDATE USING (auth.uid() = id);
 
-CREATE POLICY "Users can insert own profile" ON users
+CREATE POLICY IF NOT EXISTS "Users can insert own profile" ON users
   FOR INSERT WITH CHECK (auth.uid() = id);
 
 -- Create function to handle new user creation
