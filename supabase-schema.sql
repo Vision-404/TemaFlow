@@ -167,14 +167,38 @@ ALTER TABLE files ENABLE ROW LEVEL SECURITY;
 ALTER TABLE integrations ENABLE ROW LEVEL SECURITY;
 
 -- Create policies for users to read their own data
-CREATE POLICY IF NOT EXISTS "Users can view own profile" ON users
-  FOR SELECT USING (auth.uid() = id);
+-- NOTE: PostgreSQL does not support "CREATE POLICY IF NOT EXISTS",
+-- so each policy is created inside a DO block that checks pg_policies first.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'users'
+      AND policyname = 'Users can view own profile'
+  ) THEN
+    CREATE POLICY "Users can view own profile" ON users
+      FOR SELECT USING (auth.uid() = id);
+  END IF;
 
-CREATE POLICY IF NOT EXISTS "Users can update own profile" ON users
-  FOR UPDATE USING (auth.uid() = id);
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'users'
+      AND policyname = 'Users can update own profile'
+  ) THEN
+    CREATE POLICY "Users can update own profile" ON users
+      FOR UPDATE USING (auth.uid() = id);
+  END IF;
 
-CREATE POLICY IF NOT EXISTS "Users can insert own profile" ON users
-  FOR INSERT WITH CHECK (auth.uid() = id);
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'users'
+      AND policyname = 'Users can insert own profile'
+  ) THEN
+    CREATE POLICY "Users can insert own profile" ON users
+      FOR INSERT WITH CHECK (auth.uid() = id);
+  END IF;
+END
+$$;
 
 -- Create function to handle new user creation
 CREATE OR REPLACE FUNCTION handle_new_user()
