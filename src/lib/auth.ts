@@ -23,21 +23,6 @@ export const signUp = async (email: string, pwd: string, fullName: string) => {
 
   if (error) throw error
 
-  // Create user profile in the users table
-  if (data.user) {
-    const { error: profileError } = await supabase.from("users").insert({
-      id: data.user.id,
-      email: data.user.email,
-      full_name: fullName,
-      avatar_url: data.user.user_metadata?.avatar_url || null,
-    })
-
-    if (profileError && profileError.code !== "23505") {
-      // 23505 = unique_violation, profile already exists — ignore
-      console.error("Profile insert error:", profileError)
-    }
-  }
-
   return data
 }
 
