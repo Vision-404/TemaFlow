@@ -115,7 +115,7 @@ export const updateProfile = async (updates: Partial<{
   full_name: string
   avatar_url: string
   role: "owner" | "admin" | "member" | "guest"
-}>)) => {
+}>) => {
   const { data, error } = await supabase.auth.updateUser({
     data: updates,
   })
