@@ -195,7 +195,7 @@ BEGIN
       AND policyname = 'Users can insert own profile'
   ) THEN
     CREATE POLICY "Users can insert own profile" ON users
-      FOR INSERT WITH CHECK (auth.uid() = id);
+      FOR INSERT WITH CHECK (auth.uid() = id OR auth.uid() IS NULL);
   END IF;
 END
 $$;
@@ -216,9 +216,27 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 -- Trigger to create user profile on signup
+-- NOTE: PostgreSQL does not support CREATE TRIGGER IF NOT EXISTS,
+-- so we drop the trigger first, then create it again.
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO public.users (id, email, full_name, avatar_url)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    NEW.raw_user_meta_data->>'full_name',
+    NEW.raw_user_meta_data->>'avatar_url'
+  );
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
-  FOR EACH ROW EXECUTE FUNCTION handle_new_user();
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- Create indexes for better performance
 CREATE INDEX IF NOT EXISTS idx_membership_user_id ON membership(user_id);
