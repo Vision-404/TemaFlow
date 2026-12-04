@@ -2,12 +2,16 @@ export const dynamic = 'force-dynamic'
 
 import { MainLayout } from "@/components/layout/main-layout"
 import { ChannelHeader } from "@/components/messaging/channel-header"
+import { MessageList } from "@/components/messaging/message-list"
+import { supabase } from "@/lib/supabase"
 
 interface Channel {
   id: string
   name: string
+  slug: string
   is_general: boolean
   is_private: boolean
+  is_archived: boolean
   is_deleted: boolean
   created_at: string
   updated_at: string | null
@@ -21,14 +25,26 @@ async function getChannels(): Promise<Channel[]> {
       apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
       Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''}`,
     },
-    // We remove the revalidate or set to 0, and use dynamic to avoid build-time fetch
     cache: 'no-store'
   })
 
   if (!response.ok) return []
 
   const data = await response.json()
-  return data.filter((c: Channel) => !c.is_deleted)
+  return data.filter((c: Channel) => !c.is_deleted && !c.is_archived)
+}
+
+async function getChannel(channelId: string) {
+  const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/channels?id=eq.${channelId}`, {
+    headers: {
+      apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
+      Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''}`,
+    },
+    cache: 'no-store'
+  })
+  if (!response.ok) return null
+  const data = await response.json()
+  return data[0] || null
 }
 
 export default async function ChannelsPage() {
@@ -45,7 +61,7 @@ export default async function ChannelsPage() {
   }
 
   // Get the default channel safely
-  const generalChannel = channels.find(c => c.is_general)
+  const generalChannel = channels.find(c => c.is_general || c.slug === "general")
   const defaultChannel = generalChannel || channels[0]
 
   if (!defaultChannel) {
@@ -58,6 +74,9 @@ export default async function ChannelsPage() {
     )
   }
 
+  // Get current user for the channel page
+  const { data: { user } } = await supabase.auth.getUser()
+
   return (
     <MainLayout>
       <ChannelHeader
@@ -65,11 +84,18 @@ export default async function ChannelsPage() {
         channelName={defaultChannel.name}
         channelType={defaultChannel.is_private ? "private" : "public"}
       />
-      <div className="flex-1 p-8 text-center">
-        <p className="text-muted-foreground">
-          Welcome to {defaultChannel.name}! Select a channel from the sidebar to start messaging.
-        </p>
-      </div>
+      {user ? (
+        <MessageList
+          channelId={defaultChannel.id}
+          currentUserId={user.id}
+        />
+      ) : (
+        <div className="flex-1 flex items-center justify-center p-8">
+          <p className="text-muted-foreground">
+            Please log in to view messages
+          </p>
+        </div>
+      )}
     </MainLayout>
   )
 }

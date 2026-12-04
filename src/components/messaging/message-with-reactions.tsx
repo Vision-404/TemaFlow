@@ -25,6 +25,9 @@ interface MessageWithReactionsProps {
   authorInfo: UserInfo
   createdAt: string
   currentUserId: string
+  onOpenThread?: (messageId: string) => void
+  threadReplyCount?: number
+  showThreadButton?: boolean
 }
 
 const quickReactions = [
@@ -36,12 +39,17 @@ const quickReactions = [
   { emoji: "😡", label: "Angry", icon: "😡", isLucide: false },
 ]
 
+import { MessageSquare, ChevronRight } from "lucide-react"
+
 export function MessageWithReactions({
   messageId,
   content,
   authorInfo,
   createdAt,
   currentUserId,
+  onOpenThread,
+  threadReplyCount = 0,
+  showThreadButton = false,
 }: MessageWithReactionsProps) {
   const [reactions, setReactions] = useState<Reaction[]>([])
   const [hasReacted, setHasReacted] = useState<string | null>(null)
@@ -187,6 +195,25 @@ export function MessageWithReactions({
                   </div>
                 )
               })}
+            </div>
+          )}
+
+          {/* Thread Reply Button */}
+          {showThreadButton && onOpenThread && (
+            <div className="flex items-center gap-2 mt-2">
+              <button
+                onClick={() => onOpenThread(messageId)}
+                className={`flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-colors ${
+                  threadReplyCount > 0 ? "text-primary" : ""
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span>
+                  {threadReplyCount > 0
+                    ? `${threadReplyCount} reply${threadReplyCount !== 1 ? "s" : ""}`
+                    : "Reply in thread"}
+                </span>
+              </button>
             </div>
           )}
         </div>

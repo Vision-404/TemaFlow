@@ -1,39 +1,79 @@
 "use client"
 
 import { useState, useRef } from "react"
-import { Send, Smile, Paperclip } from "lucide-react"
+import { Send, Smile, Paperclip, MessageSquare } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { supabase } from "@/lib/supabase"
 
 interface MessageComposerProps {
   channelId: string
+  threadParentId?: string
   onMessageSent?: () => void
+  handleTyping?: () => void
+  handleStopTyping?: () => void
 }
 
-export function MessageComposer({ channelId, onMessageSent }: MessageComposerProps) {
+export function MessageComposer({
+  channelId,
+  threadParentId,
+  onMessageSent,
+  handleTyping,
+  handleStopTyping
+}: MessageComposerProps) {
   const [message, setMessage] = useState("")
-  const [isTyping, setIsTyping] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const hasStartedTyping = useRef(false)
 
   const handleSend = async () => {
     if (!message.trim()) return
 
     try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+
+      const insertData: any = {
+        channel_id: channelId,
+        author_id: user.id,
+        content: message.trim(),
+        type: "text",
+      }
+
+      if (threadParentId) {
+        insertData.metadata = { thread_parent_id: threadParentId }
+      }
+
       const { error } = await (supabase as any)
         .from("messages")
-        .insert({
-          channel_id: channelId,
-          author_id: (await supabase.auth.getUser()).data.user?.id,
-          content: message.trim(),
-          type: "text",
-        })
+        .insert(insertData)
 
       if (error) throw error
 
+      // If this is a thread reply, also insert into thread_replies
+      if (threadParentId) {
+        const { data: newMessage } = await (supabase as any)
+          .from("messages")
+          .select("id")
+          .eq("channel_id", channelId)
+          .eq("author_id", user.id)
+          .eq("content", message.trim())
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .single()
+
+        if (newMessage) {
+          await (supabase as any).from("thread_replies").insert({
+            message_id: threadParentId,
+            user_id: user.id,
+            content: message.trim(),
+          })
+        }
+      }
+
       setMessage("")
-      setIsTyping(false)
       onMessageSent?.()
+      handleStopTyping?.()
+      hasStartedTyping.current = false
     } catch (error) {
       console.error("Error sending message:", error)
     }
@@ -41,7 +81,17 @@ export function MessageComposer({ channelId, onMessageSent }: MessageComposerPro
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setMessage(e.target.value)
-    setIsTyping(e.target.value.length > 0)
+
+    // Trigger typing indicator
+    if (!hasStartedTyping.current && e.target.value.length > 0) {
+      hasStartedTyping.current = true
+      handleTyping?.()
+    } else if (hasStartedTyping.current && e.target.value.length === 0) {
+      hasStartedTyping.current = false
+      handleStopTyping?.()
+    } else if (e.target.value.length > 0) {
+      handleTyping?.()
+    }
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -60,6 +110,9 @@ export function MessageComposer({ channelId, onMessageSent }: MessageComposerPro
     if (!file) return
 
     try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+
       // Upload file to storage
       const fileExt = file.name.split(".").pop()
       const fileName = `${Date.now()}-${Math.random()}.${fileExt}`
@@ -75,7 +128,7 @@ export function MessageComposer({ channelId, onMessageSent }: MessageComposerPro
       // Create message with file reference
       const { error: insertError } = await (supabase as any).from("messages").insert({
         channel_id: channelId,
-        author_id: (await supabase.auth.getUser()).data.user?.id,
+        author_id: user.id,
         content: file.name,
         type: "file",
         metadata: {
@@ -83,6 +136,7 @@ export function MessageComposer({ channelId, onMessageSent }: MessageComposerPro
           file_size: file.size,
           mime_type: file.type,
           file_name: file.name,
+          thread_parent_id: threadParentId,
         },
       })
 
@@ -123,12 +177,12 @@ export function MessageComposer({ channelId, onMessageSent }: MessageComposerPro
         <div className="flex-1">
           <Input
             type="text"
-            placeholder="Message #general..."
+            placeholder={threadParentId ? "Reply in thread..." : "Message..."}
             value={message}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
+            onBlur={handleStopTyping}
             className="w-full text-sm"
-            onFocus={() => setIsTyping(message.length > 0)}
           />
         </div>
 
@@ -154,11 +208,10 @@ export function MessageComposer({ channelId, onMessageSent }: MessageComposerPro
         </Button>
       </form>
 
-      {isTyping && (
-        <div className="flex gap-1 mt-2 text-xs text-muted-foreground">
-          <div className="w-1.5 h-1.5 bg-muted-foreground rounded-full animate-bounce" />
-          <div className="w-1.5 h-1.5 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: "0.1s" }} />
-          <div className="w-1.5 h-1.5 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: "0.2s" }} />
+      {threadParentId && (
+        <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+          <MessageSquare className="h-3.5 w-3.5" />
+          <span>Replying in thread</span>
         </div>
       )}
     </div>
