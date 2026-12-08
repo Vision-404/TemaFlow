@@ -21,9 +21,7 @@ export const signUp = async (email: string, pwd: string, fullName: string) => {
     },
   })
 
-  if (error) throw error
-
-  return data
+  return { data, error }
 }
 
 /**
@@ -35,8 +33,7 @@ export const signIn = async (email: string, pwd: string) => {
     password: pwd,
   })
 
-  if (error) throw error
-  return data
+  return { data, error }
 }
 
 /**
@@ -123,3 +120,8 @@ export const updateProfile = async (updates: Partial<{
   if (error) throw error
   return data
 }
+
+/**
+ * Get current user (alias for getCurrentUser for server-side usage)
+ */
+export const getUser = getCurrentUser

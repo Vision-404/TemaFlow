@@ -1,8 +1,6 @@
 "use client"
 
-"use client"
-
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { cn } from "@/lib/utils"
 import {
   Home,
@@ -17,6 +15,8 @@ import {
 } from "lucide-react"
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { supabase } from "@/lib/supabase"
+import { useUser } from "@/hooks/use-user"
 
 interface NavItem {
   name: string
@@ -28,12 +28,84 @@ interface NavItem {
   isActiveGroup?: boolean
 }
 
+interface Workspace {
+  id: string
+  name: string
+  slug: string
+  description?: string
+  logo_url?: string
+}
+
 interface SidebarProps {
   className?: string
 }
 
 export function Sidebar({ className }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [selectedWorkspace, setSelectedWorkspace] = useState<string>("default")
+  const { user } = useUser()
+
+  // Fetch workspaces from Supabase
+  useEffect(() => {
+    if (!user) return
+
+    const fetchWorkspaces = async () => {
+      try {
+        // Get workspaces the user has access to via organization membership
+        const { data, error } = await supabase
+          .from("workspaces")
+          .select(`
+            id,
+            name,
+            slug,
+            description,
+            logo_url,
+            organization_id
+          `)
+          .order("name", { ascending: true })
+
+        if (error) throw error
+
+        // Also get organization memberships to filter workspaces
+        const { data: memberships, error: memError } = await supabase
+          .from("organization_members")
+          .select("organization_id")
+          .eq("user_id", user.id)
+
+        if (memError) throw memError
+
+        // Filter workspaces based on user's organization memberships
+        let accessibleWorkspaces: Workspace[] = []
+        if (data) {
+          const orgIds = new Set((memberships as { organization_id: string }[] || []).map(m => m.organization_id))
+          accessibleWorkspaces = data.filter((ws: any) => {
+            // If workspace has an organization, check membership
+            if (ws.organization_id && orgIds.has(ws.organization_id)) {
+              return true
+            }
+            // If no organization (default workspace), include it
+            if (!ws.organization_id) {
+              return true
+            }
+            return false
+          })
+        }
+
+        setWorkspaces(accessibleWorkspaces)
+        // Set selected workspace to first available or keep default
+        if (accessibleWorkspaces.length > 0) {
+          setSelectedWorkspace(accessibleWorkspaces[0].id)
+        }
+      } catch (error) {
+        console.error("Error fetching workspaces:", error)
+      }
+    }
+
+    fetchWorkspaces()
+  }, [user])
+
+  const toggleCollapse = () => setIsCollapsed(!isCollapsed)
 
   const mainNavItems: NavItem[] = [
     { name: "Home", href: "/home", icon: Home },
@@ -52,8 +124,6 @@ export function Sidebar({ className }: SidebarProps) {
     { name: "Profile", href: "/profile", icon: User },
     { name: "Logout", href: "/logout", icon: LogOut },
   ]
-
-  const toggleCollapse = () => setIsCollapsed(!isCollapsed)
 
   const renderNavItem = (item: NavItem) => (
     <TooltipProvider key={item.name}>
@@ -118,10 +188,20 @@ export function Sidebar({ className }: SidebarProps) {
       {!isCollapsed && (
         <div className="px-4 py-2 border-b border-border">
           <select
+            value={selectedWorkspace}
+            onChange={(e) => setSelectedWorkspace(e.target.value)}
             className="w-full text-sm border border-border rounded-md px-2 py-1 bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
             aria-label="Select workspace"
           >
             <option value="default">TeamFlow Workspace</option>
+            {workspaces.map((workspace) => (
+              <option
+                key={workspace.id}
+                value={workspace.id}
+              >
+                {workspace.name}
+              </option>
+            ))}
           </select>
         </div>
       )}

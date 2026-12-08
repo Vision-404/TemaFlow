@@ -1,6 +1,8 @@
 import '@/styles/globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/toaster'
+import { WorkspaceProvider } from '@/hooks/use-workspace'
+import { UserProvider } from '@/hooks/use-user'
 
 export const metadata = {
   title: 'TeamFlow',
@@ -25,7 +27,11 @@ export default function RootLayout({
           defaultTheme="system"
           storageKey="teamflow-theme"
         >
-          {children}
+          <UserProvider>
+            <WorkspaceProvider>
+              {children}
+            </WorkspaceProvider>
+          </UserProvider>
           <Toaster />
         </ThemeProvider>
       </body>

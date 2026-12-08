@@ -541,6 +541,88 @@ export interface Database {
             reference: "workspaces.id"
           }
         ]
+      },
+      organization_members: {
+        Row: {
+          id: string
+          organization_id: string
+          user_id: string
+          role: "owner" | "admin" | "member" | "guest"
+          joined_at: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          user_id: string
+          role?: "owner" | "admin" | "member" | "guest"
+          joined_at?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          user_id?: string
+          role?: "owner" | "admin" | "member" | "guest"
+          joined_at?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKey: "organization_id",
+            columns: ["organization_id"],
+            reference: "organizations.id"
+          },
+          {
+            foreignKey: "user_id",
+            columns: ["user_id"],
+            reference: "users.id"
+          }
+        ]
+      },
+      workspace_members: {
+        Row: {
+          id: string
+          workspace_id: string
+          user_id: string
+          role: "owner" | "admin" | "member" | "guest"
+          joined_at: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          workspace_id: string
+          user_id: string
+          role?: "owner" | "admin" | "member" | "guest"
+          joined_at?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          workspace_id?: string
+          user_id?: string
+          role?: "owner" | "admin" | "member" | "guest"
+          joined_at?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKey: "workspace_id",
+            columns: ["workspace_id"],
+            reference: "workspaces.id"
+          },
+          {
+            foreignKey: "user_id",
+            columns: ["user_id"],
+            reference: "users.id"
+          }
+        ]
       }
     }
     Views: {}
@@ -556,5 +638,7 @@ export type Channel = Database["public"]["Tables"]["channels"]["Row"]
 export type Message = Database["public"]["Tables"]["messages"]["Row"]
 export type User = Database["public"]["Tables"]["users"]["Row"]
 export type Membership = Database["public"]["Tables"]["membership"]["Row"]
+export type OrganizationMember = Database["public"]["Tables"]["organization_members"]["Row"]
+export type WorkspaceMember = Database["public"]["Tables"]["workspace_members"]["Row"]
 export type Reaction = Database["public"]["Tables"]["reactions"]["Row"]
 export type MessageReaction = Database["public"]["Tables"]["message_reactions"]["Row"]

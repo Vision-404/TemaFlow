@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { createContext, useContext, useEffect, useState, ReactNode } from "react"
 import { supabase } from "@/lib/supabase"
 
 export type User = {
@@ -11,7 +11,14 @@ export type User = {
   role: "owner" | "admin" | "member" | "guest" | null
 }
 
-export function useUser() {
+interface UserContextType {
+  user: User | null
+  isLoading: boolean
+}
+
+const UserContext = createContext<UserContextType | undefined>(undefined)
+
+export function UserProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
@@ -23,7 +30,7 @@ export function useUser() {
         if (authUser) {
           const { data: profile, error } = await (supabase as any)
             .from("users")
-            .select("id, email, full_name, avatar_url")
+            .select("id, email, full_name, avatar_url, role")
             .eq("id", authUser.id)
             .single()
 
@@ -76,5 +83,17 @@ export function useUser() {
     }
   }, [])
 
-  return { user, isLoading }
+  return (
+    <UserContext.Provider value={{ user, isLoading }}>
+      {children}
+    </UserContext.Provider>
+  )
+}
+
+export function useUser() {
+  const context = useContext(UserContext)
+  if (!context) {
+    throw new Error("useUser must be used within a UserProvider")
+  }
+  return context
 }

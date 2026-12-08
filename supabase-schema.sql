@@ -27,6 +27,45 @@ CREATE TABLE IF NOT EXISTS organizations (
   is_active BOOLEAN DEFAULT TRUE
 );
 
+-- Organization members (roles: owner, admin, member, guest)
+CREATE TABLE IF NOT EXISTS organization_members (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  organization_id UUID REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT CHECK (role IN ('owner', 'admin', 'member', 'guest')) DEFAULT 'member',
+  joined_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  UNIQUE(organization_id, user_id)
+);
+
+-- Workspaces table (channels are scoped to workspaces)
+CREATE TABLE IF NOT EXISTS workspaces (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  organization_id UUID REFERENCES organizations(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  description TEXT,
+  logo_url TEXT,
+  role TEXT CHECK (role IN ('owner', 'admin', 'member', 'guest')) DEFAULT 'member',
+  member_count INTEGER DEFAULT 0,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Organizations table
+CREATE TABLE IF NOT EXISTS organizations (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  name TEXT NOT NULL,
+  slug TEXT UNIQUE NOT NULL,
+  description TEXT,
+  logo_url TEXT,
+  owner_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  is_active BOOLEAN DEFAULT TRUE
+);
+
 -- Membership table
 CREATE TABLE IF NOT EXISTS membership (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -78,6 +117,18 @@ CREATE TABLE IF NOT EXISTS channel_members (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   UNIQUE(channel_id, user_id)
+);
+
+-- Workspace members (link users to workspaces)
+CREATE TABLE IF NOT EXISTS workspace_members (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  workspace_id UUID REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT CHECK (role IN ('owner', 'admin', 'member', 'guest')) DEFAULT 'member',
+  joined_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  UNIQUE(workspace_id, user_id)
 );
 
 -- Messages table
@@ -155,10 +206,11 @@ CREATE TABLE IF NOT EXISTS integrations (
 -- Enable Row Level Security (RLS)
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
-ALTER TABLE membership ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organization_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE channel_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE channels ENABLE ROW LEVEL SECURITY;
-ALTER TABLE channel_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE thread_replies ENABLE ROW LEVEL SECURITY;
@@ -196,6 +248,181 @@ BEGIN
   ) THEN
     CREATE POLICY "Users can insert own profile" ON users
       FOR INSERT WITH CHECK (auth.uid() = id OR auth.uid() IS NULL);
+  END IF;
+END
+$$;
+
+-- Create policies for organizations
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'organizations'
+      AND policyname = 'Users can view own organization'
+  ) THEN
+    CREATE POLICY "Users can view own organization" ON organizations
+      FOR SELECT USING (auth.uid() = owner_id);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'organizations'
+      AND policyname = 'Users can create organization'
+  ) THEN
+    CREATE POLICY "Users can create organization" ON organizations
+      FOR INSERT WITH CHECK (auth.uid() = owner_id);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'organizations'
+      AND policyname = 'Users can update own organization'
+  ) THEN
+    CREATE POLICY "Users can update own organization" ON organizations
+      FOR UPDATE USING (auth.uid() = owner_id);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'organizations'
+      AND policyname = 'Users can delete own organization'
+  ) THEN
+    CREATE POLICY "Users can delete own organization" ON organizations
+      FOR DELETE USING (auth.uid() = owner_id);
+  END IF;
+END
+$$;
+
+-- Create policies for organization_members
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'organization_members'
+      AND policyname = 'Users can view own org membership'
+  ) THEN
+    CREATE POLICY "Users can view own org membership" ON organization_members
+      FOR SELECT USING (auth.uid() = user_id);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'organization_members'
+      AND policyname = 'Users can join organization'
+  ) THEN
+    CREATE POLICY "Users can join organization" ON organization_members
+      FOR INSERT WITH CHECK (auth.uid() = user_id);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'organization_members'
+      AND policyname = 'Organization owners can manage members'
+  ) THEN
+    CREATE POLICY "Organization owners can manage members" ON organization_members
+      FOR ALL USING (EXISTS (
+        SELECT 1 FROM organization_members om2
+        WHERE om2.organization_id = organization_members.organization_id
+        AND om2.user_id = auth.uid()
+        AND om2.role = 'owner'
+      ));
+  END IF;
+END
+$$;
+
+-- Create policies for workspaces
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'workspaces'
+      AND policyname = 'Users can view workspaces in org'
+  ) THEN
+    CREATE POLICY "Users can view workspaces in org" ON workspaces
+      FOR SELECT USING (EXISTS (
+        SELECT 1 FROM organization_members
+        WHERE organization_id = workspaces.organization_id
+        AND user_id = auth.uid()
+      ));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'workspaces'
+      AND policyname = 'Users can create workspace'
+  ) THEN
+    CREATE POLICY "Users can create workspace" ON workspaces
+      FOR INSERT WITH CHECK (EXISTS (
+        SELECT 1 FROM organization_members
+        WHERE organization_id = workspaces.organization_id
+        AND user_id = auth.uid()
+        AND role IN ('owner', 'admin')
+      ));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'workspaces'
+      AND policyname = 'Users can update workspace'
+  ) THEN
+    CREATE POLICY "Users can update workspace" ON workspaces
+      FOR UPDATE USING (EXISTS (
+        SELECT 1 FROM organization_members
+        WHERE organization_id = workspaces.organization_id
+        AND user_id = auth.uid()
+        AND role IN ('owner', 'admin')
+      ));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'workspaces'
+      AND policyname = 'Users can delete workspace'
+  ) THEN
+    CREATE POLICY "Users can delete workspace" ON workspaces
+      FOR DELETE USING (EXISTS (
+        SELECT 1 FROM organization_members
+        WHERE organization_id = workspaces.organization_id
+        AND user_id = auth.uid()
+        AND role IN ('owner', 'admin')
+      ));
+  END IF;
+END
+$$;
+
+-- Create policies for workspace_members
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'workspace_members'
+      AND policyname = 'Users can view own workspace membership'
+  ) THEN
+    CREATE POLICY "Users can view own workspace membership" ON workspace_members
+      FOR SELECT USING (auth.uid() = user_id);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'workspace_members'
+      AND policyname = 'Users can join workspace'
+  ) THEN
+    CREATE POLICY "Users can join workspace" ON workspace_members
+      FOR INSERT WITH CHECK (auth.uid() = user_id);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'workspace_members'
+      AND policyname = 'Workspace owners can manage members'
+  ) THEN
+    CREATE POLICY "Workspace owners can manage members" ON workspace_members
+      FOR ALL USING (EXISTS (
+        SELECT 1 FROM workspace_members wm2
+        WHERE wm2.workspace_id = workspace_members.workspace_id
+        AND wm2.user_id = auth.uid()
+        AND wm2.role = 'owner'
+      ));
   END IF;
 END
 $$;
